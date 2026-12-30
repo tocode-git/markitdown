@@ -2,7 +2,7 @@ import sys
 import re
 import os
 from datetime import date, datetime, time
-from typing import BinaryIO, Any, List, Optional
+from typing import BinaryIO, Any, Dict, List, Optional
 from enum import Enum
 
 from .._base_converter import DocumentConverter, DocumentConverterResult
@@ -72,63 +72,45 @@ class DocumentIntelligenceFileType(str, Enum):
     TIFF = "tiff"
 
 
+_MIME_TYPE_PREFIXES: Dict[DocumentIntelligenceFileType, List[str]] = {
+    DocumentIntelligenceFileType.DOCX: [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    ],
+    DocumentIntelligenceFileType.PPTX: [
+        "application/vnd.openxmlformats-officedocument.presentationml"
+    ],
+    DocumentIntelligenceFileType.XLSX: [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    ],
+    DocumentIntelligenceFileType.HTML: ["text/html", "application/xhtml+xml"],
+    DocumentIntelligenceFileType.PDF: ["application/pdf", "application/x-pdf"],
+    DocumentIntelligenceFileType.JPEG: ["image/jpeg"],
+    DocumentIntelligenceFileType.PNG: ["image/png"],
+    DocumentIntelligenceFileType.BMP: ["image/bmp"],
+    DocumentIntelligenceFileType.TIFF: ["image/tiff"],
+}
+
+_FILE_EXTENSIONS: Dict[DocumentIntelligenceFileType, List[str]] = {
+    DocumentIntelligenceFileType.DOCX: [".docx"],
+    DocumentIntelligenceFileType.PPTX: [".pptx"],
+    DocumentIntelligenceFileType.XLSX: [".xlsx"],
+    DocumentIntelligenceFileType.HTML: [".html"],
+    DocumentIntelligenceFileType.PDF: [".pdf"],
+    DocumentIntelligenceFileType.JPEG: [".jpg", ".jpeg"],
+    DocumentIntelligenceFileType.PNG: [".png"],
+    DocumentIntelligenceFileType.BMP: [".bmp"],
+    DocumentIntelligenceFileType.TIFF: [".tiff"],
+}
+
+
 def _get_mime_type_prefixes(types: List[DocumentIntelligenceFileType]) -> List[str]:
     """Get the MIME type prefixes for the given file types."""
-    prefixes: List[str] = []
-    for type_ in types:
-        if type_ == DocumentIntelligenceFileType.DOCX:
-            prefixes.append(
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            )
-        elif type_ == DocumentIntelligenceFileType.PPTX:
-            prefixes.append(
-                "application/vnd.openxmlformats-officedocument.presentationml"
-            )
-        elif type_ == DocumentIntelligenceFileType.XLSX:
-            prefixes.append(
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            )
-        elif type_ == DocumentIntelligenceFileType.HTML:
-            prefixes.append("text/html")
-            prefixes.append("application/xhtml+xml")
-        elif type_ == DocumentIntelligenceFileType.PDF:
-            prefixes.append("application/pdf")
-            prefixes.append("application/x-pdf")
-        elif type_ == DocumentIntelligenceFileType.JPEG:
-            prefixes.append("image/jpeg")
-        elif type_ == DocumentIntelligenceFileType.PNG:
-            prefixes.append("image/png")
-        elif type_ == DocumentIntelligenceFileType.BMP:
-            prefixes.append("image/bmp")
-        elif type_ == DocumentIntelligenceFileType.TIFF:
-            prefixes.append("image/tiff")
-    return prefixes
+    return [prefix for type_ in types for prefix in _MIME_TYPE_PREFIXES.get(type_, [])]
 
 
 def _get_file_extensions(types: List[DocumentIntelligenceFileType]) -> List[str]:
     """Get the file extensions for the given file types."""
-    extensions: List[str] = []
-    for type_ in types:
-        if type_ == DocumentIntelligenceFileType.DOCX:
-            extensions.append(".docx")
-        elif type_ == DocumentIntelligenceFileType.PPTX:
-            extensions.append(".pptx")
-        elif type_ == DocumentIntelligenceFileType.XLSX:
-            extensions.append(".xlsx")
-        elif type_ == DocumentIntelligenceFileType.PDF:
-            extensions.append(".pdf")
-        elif type_ == DocumentIntelligenceFileType.JPEG:
-            extensions.append(".jpg")
-            extensions.append(".jpeg")
-        elif type_ == DocumentIntelligenceFileType.PNG:
-            extensions.append(".png")
-        elif type_ == DocumentIntelligenceFileType.BMP:
-            extensions.append(".bmp")
-        elif type_ == DocumentIntelligenceFileType.TIFF:
-            extensions.append(".tiff")
-        elif type_ == DocumentIntelligenceFileType.HTML:
-            extensions.append(".html")
-    return extensions
+    return [ext for type_ in types for ext in _FILE_EXTENSIONS.get(type_, [])]
 
 
 def _field_value(field: Any) -> Any:
