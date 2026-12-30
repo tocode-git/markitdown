@@ -1155,5 +1155,58 @@ def test_ordinary_fallback_attempts_share_budget():
         )
 
 
+_CLOUD_CONVERTER_OPTIONS = [
+    (
+        "DocumentIntelligenceConverter",
+        "docintel",
+        [
+            "credential",
+            "file_types",
+            "api_version",
+            "model_id",
+            "features",
+            "query_fields",
+        ],
+    ),
+    (
+        "ContentUnderstandingConverter",
+        "cu",
+        ["credential", "analyzer_id", "file_types"],
+    ),
+]
+
+
+@pytest.mark.parametrize("class_name, prefix, options", _CLOUD_CONVERTER_OPTIONS)
+def test_cloud_converter_options_are_forwarded(
+    monkeypatch, class_name, prefix, options
+):
+    converter_class = MagicMock()
+    monkeypatch.setattr(f"markitdown._markitdown.{class_name}", converter_class)
+    names = ["endpoint", *options]
+
+    # Every option reaches the constructor under its unprefixed name.
+    values = {name: object() for name in names}
+    markitdown = MarkItDown(**{f"{prefix}_{k}": v for k, v in values.items()})
+    converter_class.assert_called_once_with(**values)
+    assert markitdown._converters[0].converter is converter_class.return_value
+
+    # Falsy values are still explicit choices, e.g. an empty list of features.
+    converter_class.reset_mock()
+    values = {name: [] for name in names}
+    MarkItDown(**{f"{prefix}_{k}": v for k, v in values.items()})
+    converter_class.assert_called_once_with(**values)
+
+    # Omitted and None options are left to the constructor's own defaults.
+    for unset in ({}, {f"{prefix}_{name}": None for name in options}):
+        converter_class.reset_mock()
+        MarkItDown(**{f"{prefix}_endpoint": "https://example.test"}, **unset)
+        converter_class.assert_called_once_with(endpoint="https://example.test")
+
+    # Without an endpoint the converter is not registered at all.
+    converter_class.reset_mock()
+    MarkItDown(**{f"{prefix}_{name}": object() for name in options})
+    converter_class.assert_not_called()
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__]))

@@ -135,6 +135,11 @@ def _load_plugins() -> Union[None, List[Any]]:
     return _plugins
 
 
+def _drop_none(options: Dict[str, Any]) -> Dict[str, Any]:
+    """Omit unset options so that the callee's own defaults apply."""
+    return {name: value for name, value in options.items() if value is not None}
+
+
 @dataclass(kw_only=True, frozen=True)
 class ConverterRegistration:
     """A registration of a converter with its priority and other metadata."""
@@ -271,57 +276,30 @@ class MarkItDown:
             # Register Document Intelligence converter at the top of the stack if endpoint is provided
             docintel_endpoint = kwargs.get("docintel_endpoint")
             if docintel_endpoint is not None:
-                docintel_args: Dict[str, Any] = {}
-                docintel_args["endpoint"] = docintel_endpoint
-
-                docintel_credential = kwargs.get("docintel_credential")
-                if docintel_credential is not None:
-                    docintel_args["credential"] = docintel_credential
-
-                docintel_types = kwargs.get("docintel_file_types")
-                if docintel_types is not None:
-                    docintel_args["file_types"] = docintel_types
-
-                docintel_version = kwargs.get("docintel_api_version")
-                if docintel_version is not None:
-                    docintel_args["api_version"] = docintel_version
-
-                docintel_model_id = kwargs.get("docintel_model_id")
-                if docintel_model_id is not None:
-                    docintel_args["model_id"] = docintel_model_id
-
-                docintel_features = kwargs.get("docintel_features")
-                if docintel_features is not None:
-                    docintel_args["features"] = docintel_features
-
-                docintel_query_fields = kwargs.get("docintel_query_fields")
-                if docintel_query_fields is not None:
-                    docintel_args["query_fields"] = docintel_query_fields
-
+                docintel_args = {
+                    "endpoint": docintel_endpoint,
+                    "credential": kwargs.get("docintel_credential"),
+                    "file_types": kwargs.get("docintel_file_types"),
+                    "api_version": kwargs.get("docintel_api_version"),
+                    "model_id": kwargs.get("docintel_model_id"),
+                    "features": kwargs.get("docintel_features"),
+                    "query_fields": kwargs.get("docintel_query_fields"),
+                }
                 self.register_converter(
-                    DocumentIntelligenceConverter(**docintel_args),
+                    DocumentIntelligenceConverter(**_drop_none(docintel_args)),
                 )
 
             # Register Content Understanding converter at the top of the stack if endpoint is provided
             cu_endpoint = kwargs.get("cu_endpoint")
             if cu_endpoint is not None:
-                cu_args: Dict[str, Any] = {}
-                cu_args["endpoint"] = cu_endpoint
-
-                cu_credential = kwargs.get("cu_credential")
-                if cu_credential is not None:
-                    cu_args["credential"] = cu_credential
-
-                cu_analyzer_id = kwargs.get("cu_analyzer_id")
-                if cu_analyzer_id is not None:
-                    cu_args["analyzer_id"] = cu_analyzer_id
-
-                cu_file_types = kwargs.get("cu_file_types")
-                if cu_file_types is not None:
-                    cu_args["file_types"] = cu_file_types
-
+                cu_args = {
+                    "endpoint": cu_endpoint,
+                    "credential": kwargs.get("cu_credential"),
+                    "analyzer_id": kwargs.get("cu_analyzer_id"),
+                    "file_types": kwargs.get("cu_file_types"),
+                }
                 self.register_converter(
-                    ContentUnderstandingConverter(**cu_args),
+                    ContentUnderstandingConverter(**_drop_none(cu_args)),
                 )
 
             self._builtins_enabled = True
