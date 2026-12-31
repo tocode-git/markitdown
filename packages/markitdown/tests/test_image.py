@@ -1,5 +1,6 @@
 """Image conversion, captions, and media metadata."""
 
+import base64
 import io
 import os
 import re
@@ -134,7 +135,7 @@ def test_image_without_llm_is_unchanged(
         image_module, "exiftool_metadata", MagicMock(return_value=metadata)
     )
     description = MagicMock()
-    monkeypatch.setattr(ImageConverter, "_get_llm_description", description)
+    monkeypatch.setattr(image_module, "llm_caption", description)
 
     result = ImageConverter().convert(
         io.BytesIO(IMAGE_FILE.read_bytes()),
@@ -143,6 +144,83 @@ def test_image_without_llm_is_unchanged(
 
     assert result.markdown == ("Title: Image title\n" if metadata else "")
     description.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "stream_info, content_type",
+    [
+        (StreamInfo(extension=".jpg", mimetype="image/png"), "image/png"),
+        (StreamInfo(extension=".jpg"), "image/jpeg"),
+        (StreamInfo(), "application/octet-stream"),
+    ],
+)
+@pytest.mark.parametrize(
+    "prompt, expected_prompt",
+    [
+        (None, "Write a detailed caption for this image."),
+        ("  ", "Write a detailed caption for this image."),
+        ("Describe the chart.", "Describe the chart."),
+    ],
+)
+def test_image_caption_request(
+    stream_info: StreamInfo,
+    content_type: str,
+    prompt: Optional[str],
+    expected_prompt: str,
+) -> None:
+    client = MagicMock()
+    client.chat.completions.create.return_value.choices[0].message.content = "Caption"
+    prefix = b"ignored prefix"
+    stream = io.BytesIO(prefix + b"image bytes")
+    stream.seek(len(prefix))
+
+    result = ImageConverter().convert(
+        stream,
+        stream_info,
+        llm_client=client,
+        llm_model="test-model",
+        llm_prompt=prompt,
+    )
+
+    assert result.markdown == "\n# Description:\nCaption\n"
+    assert stream.tell() == len(prefix)
+    image = base64.b64encode(b"image bytes").decode("ascii")
+    client.chat.completions.create.assert_called_once_with(
+        model="test-model",
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": expected_prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{content_type};base64,{image}"},
+                    },
+                ],
+            }
+        ],
+    )
+
+
+def test_image_caption_is_skipped_when_image_cannot_be_read() -> None:
+    class UnreadableStream(io.BytesIO):
+        def read(self, *args: Any) -> bytes:
+            raise OSError("read failed")
+
+    client = MagicMock()
+    stream = UnreadableStream(b"image bytes")
+    stream.seek(5)
+
+    result = ImageConverter().convert(
+        stream,
+        StreamInfo(extension=".jpg", mimetype="image/jpeg"),
+        llm_client=client,
+        llm_model="test-model",
+    )
+
+    assert result.markdown == ""
+    assert stream.tell() == 5
+    client.chat.completions.create.assert_not_called()
 
 
 # Conversion regressions
