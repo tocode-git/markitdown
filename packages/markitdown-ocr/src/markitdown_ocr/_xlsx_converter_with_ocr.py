@@ -1,9 +1,6 @@
 """XLSX image OCR using the core spreadsheet conversion pipeline."""
 
-import hashlib
-import html
 from typing import Any, BinaryIO, Optional
-from warnings import warn
 
 from markitdown import DocumentConverterResult, StreamInfo
 from markitdown.converters import XlsxConverter
@@ -11,8 +8,7 @@ from markitdown.converters import XlsxConverter
 from ._limits import OCRLimits
 from ._ocr_service import (
     LLMVisionOCRService,
-    _extract_text_with_metadata,
-    _read_ocr_image,
+    _ocr_image_to_html,
     _resolve_ocr_limits,
 )
 
@@ -62,30 +58,11 @@ class XlsxConverterWithOCR(XlsxConverter):
         if ocr_service is None:
             return None
 
-        cache: dict[bytes, Optional[str]] = kwargs.get("_xlsx_ocr_cache", {})
-        key = hashlib.sha256(
-            _read_ocr_image(ocr_service, image_stream, ocr_limits=self._explicit_limits)
-        ).digest()
-        image_stream.seek(0)
-        if key in cache:
-            return cache[key]
-
-        result = _extract_text_with_metadata(ocr_service, image_stream, stream_info)
-        if result.error:
-            warn(
-                f"XLSX image OCR failed: {result.error}. Keeping the native image.",
-                RuntimeWarning,
-                stacklevel=2,
-            )
-            cache[key] = None
-            return None
-        text = result.text.strip()
-        if not text:
-            cache[key] = None
-            return None
-
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        content = html.escape(text).replace("\n", "<br>")
-        fragment = f"<p><em>[Image OCR]<br>{content}<br>[End OCR]</em></p>"
-        cache[key] = fragment
-        return fragment
+        return _ocr_image_to_html(
+            ocr_service,
+            image_stream,
+            stream_info,
+            document_format="XLSX",
+            cache=kwargs.get("_xlsx_ocr_cache", {}),
+            ocr_limits=self._explicit_limits,
+        )

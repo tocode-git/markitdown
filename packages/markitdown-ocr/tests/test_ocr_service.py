@@ -421,6 +421,60 @@ def test_office_limits_argument_is_validated(converter_type):
         converter_type(ocr_limits={"max_image_bytes": 100})
 
 
+# Shared Office image rendering
+
+
+@pytest.mark.parametrize("converter_type", _CONVERTERS)
+def test_office_image_text_is_escaped_with_normalized_line_breaks(
+    converter_type: type[_Converter],
+) -> None:
+    service = Mock(extract_text=Mock(return_value=OCRResult(text=" a\r\n<b> & c\rd\n")))
+    with io.BytesIO(_SVG) as stream:
+        result = converter_type(service)._image_to_html(stream, _INFO)
+    assert result == (
+        "<p><em>[Image OCR]<br>a<br>&lt;b&gt; &amp; c<br>d<br>[End OCR]</em></p>"
+    )
+
+
+@pytest.mark.parametrize("converter_type", _CONVERTERS)
+@pytest.mark.parametrize("text", ["", " \r\n\t"])
+def test_office_image_without_text_keeps_native_image(
+    converter_type: type[_Converter], text: str
+) -> None:
+    service = Mock(extract_text=Mock(return_value=OCRResult(text=text)))
+    with io.BytesIO(_SVG) as stream:
+        assert converter_type(service)._image_to_html(stream, _INFO) is None
+    service.extract_text.assert_called_once()
+
+
+@pytest.mark.parametrize("converter_type", _CONVERTERS)
+def test_office_image_without_service_is_not_read(
+    converter_type: type[_Converter],
+) -> None:
+    with io.BytesIO(_SVG) as stream:
+        assert converter_type()._image_to_html(stream, _INFO) is None
+        assert stream.tell() == 0
+
+
+@pytest.mark.parametrize(
+    "converter_type, document_format", list(zip(_CONVERTERS, ["DOCX", "PPTX", "XLSX"]))
+)
+def test_office_image_error_warning_names_format_and_caller(
+    converter_type: type[_Converter], document_format: str
+) -> None:
+    service = Mock(
+        extract_text=Mock(return_value=OCRResult(text="ignored", error="quota"))
+    )
+    with io.BytesIO(_SVG) as stream:
+        with pytest.warns(RuntimeWarning) as seen:
+            assert converter_type(service)._image_to_html(stream, _INFO) is None
+    assert [str(warning.message) for warning in seen] == [
+        f"{document_format} image OCR failed: quota. Keeping the native image."
+    ]
+    # The warning points at the code that requested the image.
+    assert seen[0].filename == __file__
+
+
 # Service metadata and signature compatibility
 
 

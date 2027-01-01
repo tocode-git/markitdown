@@ -4,9 +4,12 @@ Provides LLM Vision-based image text extraction.
 """
 
 import base64
+import hashlib
+import html
 import inspect
 from typing import Any, BinaryIO
 from dataclasses import dataclass
+from warnings import warn
 
 from markitdown import ResourceLimitExceeded, StreamInfo
 
@@ -152,3 +155,46 @@ def _read_ocr_image(
     image_bytes = read_image(stream, limits)
     validate_image(image_bytes, limits)
     return image_bytes
+
+
+def _ocr_image_to_html(
+    ocr_service: LLMVisionOCRService,
+    image_stream: BinaryIO,
+    stream_info: StreamInfo,
+    *,
+    document_format: str,
+    cache: dict[bytes, str | None],
+    ocr_limits: OCRLimits | None = None,
+) -> str | None:
+    """Render an Office image's text as HTML, or None to keep the native image.
+
+    Results are stored in ``cache`` by image content, so an image repeated within
+    a document is recognized, and any failure reported, only once.
+    """
+    key = hashlib.sha256(
+        _read_ocr_image(ocr_service, image_stream, ocr_limits=ocr_limits)
+    ).digest()
+    image_stream.seek(0)
+    if key in cache:
+        return cache[key]
+
+    result = _extract_text_with_metadata(ocr_service, image_stream, stream_info)
+    if result.error:
+        warn(
+            f"{document_format} image OCR failed: {result.error}. "
+            "Keeping the native image.",
+            RuntimeWarning,
+            stacklevel=3,  # The caller of the converter's _image_to_html hook.
+        )
+        cache[key] = None
+        return None
+    text = result.text.strip()
+    if not text:
+        cache[key] = None
+        return None
+
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    content = html.escape(text).replace("\n", "<br>")
+    fragment = f"<p><em>[Image OCR]<br>{content}<br>[End OCR]</em></p>"
+    cache[key] = fragment
+    return fragment
