@@ -389,6 +389,57 @@ def test_unicode_message_is_unaffected() -> None:
     assert "Te confirmo la reunión del martes" in markdown
 
 
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        # An odd number of bytes cannot be UTF-16.
+        ("Réunion".encode("utf-8") + b" ", "Réunion"),
+        (b"caf\xe9 ok", "caf ok"),
+    ],
+)
+def test_unicode_property_that_is_not_utf16_falls_back_to_utf8(
+    value: bytes, expected: str
+) -> None:
+    """Bytes that are not UTF-8 either are dropped, keeping the rest."""
+    assert len(value) % 2 == 1
+
+    assert _convert_result({"__substg1.0_0037001F": value}).title == expected
+
+
+@pytest.mark.parametrize("method", ["exists", "openstream"])
+@pytest.mark.parametrize(
+    "unreadable",
+    [
+        "__properties_version1.0",
+        "__substg1.0_0037001F",
+        "__substg1.0_0037001E",
+    ],
+)
+def test_unreadable_stream_is_treated_as_absent(method: str, unreadable: str) -> None:
+    """One damaged stream must not fail the conversion or affect the others."""
+    streams = _ansi_streams()
+    if unreadable.endswith("001F"):
+        streams[unreadable] = "Unreadable".encode("utf-16-le")
+    fake = _fake_olefile(streams)
+    original = getattr(fake, method)
+
+    def fail_for_unreadable(self, path):
+        if path == unreadable:
+            raise OSError("damaged stream")
+        return original(self, path)
+
+    with patch.object(fake, method, fail_for_unreadable):
+        with patch.object(olefile, "OleFileIO", fake):
+            result = OutlookMsgConverter().convert(
+                io.BytesIO(b""), StreamInfo(extension=".msg")
+            )
+
+    subject_is_lost = unreadable.endswith("001E")
+    assert result.title == (None if subject_is_lost else SUBJECT)
+    assert f"**From:** {SENDER}" in result.markdown
+    assert "Te confirmo la reunión del martes" in result.markdown
+
+
 def test_real_unicode_fixture_still_converts() -> None:
     """Regression guard over the checked-in .msg, read through real olefile."""
     result = MarkItDown().convert(os.path.join(TEST_FILES_DIR, "test_outlook_msg.msg"))

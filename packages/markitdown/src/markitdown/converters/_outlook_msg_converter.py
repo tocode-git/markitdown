@@ -203,17 +203,8 @@ class OutlookMsgConverter(DocumentConverter):
         message's property stream, whose entries are 16 bytes of tag, flags and
         value, following a 32-byte header for a top-level message.
         """
-        assert olefile is not None
-        assert isinstance(msg, olefile.OleFileIO)
-
         properties: Dict[int, int] = {}
-        try:
-            if not msg.exists(PROPERTIES_STREAM):
-                return properties
-            data = msg.openstream(PROPERTIES_STREAM).read()
-        except Exception:
-            return properties
-
+        data = self._read_stream(msg, PROPERTIES_STREAM) or b""
         offset = PROPERTIES_HEADER_SIZE
         while offset + PROPERTY_ENTRY_SIZE <= len(data):
             entry = data[offset : offset + PROPERTY_ENTRY_SIZE]
@@ -268,19 +259,9 @@ class OutlookMsgConverter(DocumentConverter):
         ambiguous sample, and detection routinely misreads one (a CP1252
         "Résumé" reads as UTF-16BE, a CP1251 "Привет мир" as CP1125).
         """
-        assert olefile is not None
-        assert isinstance(msg, olefile.OleFileIO)
-
-        try:
-            if not msg.exists(stream_path):
-                return None
-            data = msg.openstream(stream_path).read()
-        except Exception:
-            return None
-
         # Some writers include trailing NUL terminators or padding. Remove them
         # before charset detection as well as decoding; str.strip() keeps NULs.
-        data = data.rstrip(b"\x00")
+        data = (self._read_stream(msg, stream_path) or b"").rstrip(b"\x00")
         if not data:
             return None
 
@@ -326,6 +307,18 @@ class OutlookMsgConverter(DocumentConverter):
 
     def _get_stream_data(self, msg: Any, stream_path: str) -> Union[str, None]:
         """Helper to safely extract and decode stream data from the MSG file."""
+        data = self._read_stream(msg, stream_path)
+        if data is None:
+            return None
+        # Try UTF-16 first (common for .msg files)
+        try:
+            return data.decode("utf-16-le").strip()
+        except UnicodeDecodeError:
+            # Fall back to UTF-8, dropping any bytes that do not fit
+            return data.decode("utf-8", errors="ignore").strip()
+
+    def _read_stream(self, msg: Any, stream_path: str) -> Union[bytes, None]:
+        """Helper to read a stream, or None if it is missing or unreadable."""
         assert olefile is not None
         assert isinstance(
             msg, olefile.OleFileIO
@@ -333,17 +326,7 @@ class OutlookMsgConverter(DocumentConverter):
 
         try:
             if msg.exists(stream_path):
-                data = msg.openstream(stream_path).read()
-                # Try UTF-16 first (common for .msg files)
-                try:
-                    return data.decode("utf-16-le").strip()
-                except UnicodeDecodeError:
-                    # Fall back to UTF-8
-                    try:
-                        return data.decode("utf-8").strip()
-                    except UnicodeDecodeError:
-                        # Last resort - ignore errors
-                        return data.decode("utf-8", errors="ignore").strip()
+                return msg.openstream(stream_path).read()
         except Exception:
             pass
         return None
